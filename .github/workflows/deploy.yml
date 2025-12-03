@@ -1,0 +1,75 @@
+name: Deploy Vite React App to Vercel
+
+on:
+  push:
+    branches:
+      - main        # Change to your default branch if needed (e.g., master)
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    # Use Docker container for consistent Node.js + pnpm/yarn/npm environment
+    container:
+      image: node:20-alpine   # Lightweight, includes Node 20 (Vite recommends Node >=18)
+      options: --user root
+
+    env:
+      # Vercel credentials (store these in GitHub Secrets!)
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}   # Optional, only if you have multiple teams
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      # 1. Checkout code
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # Needed for Vercel to detect commits properly
+
+      # 2. (Optional) Cache node modules
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      # 3. Install dependencies (supports npm, yarn, pnpm automatically)
+      - name: Install dependencies
+        run: |
+          corepack enable || echo "corepack not needed"
+          npm ci --prefer-offline --no-audit
+
+      # 4. Build the Vite app
+      - name: Build Vite app
+        run: npm run build -- --mode production
+        env:
+          VITE_APP_ENV: production
+
+      # 5. Deploy to Vercel (Production on main, Preview on PRs)
+      - name: Deploy to Vercel
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          working-directory: ./
+          vercel-args: '--prod'   # Remove '--prod' on PRs if you want preview only
+          alias-domains: |
+            ${{ github.ref == 'refs/heads/main' }}
+
+      # Deploy Preview for PRs
+      - name: Deploy Preview (PR only)
+        if: github.event_name == 'pull_request'
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: ''   # This creates a preview deployment
+          github-comment: true  # Posts deployment URL as PR comment
+    
